@@ -1,0 +1,85 @@
+
+#include <stdio.h>
+#include <stddef.h>
+
+#define RAM_SIZE 102400   // 100 KB
+
+
+typedef struct BlockHeader {
+    size_t size;                  // Size of the block's data area (in bytes)
+    int free;                     // 1 = free, 0 = allocated
+    struct BlockHeader *next;     // Pointer to the next block in memory
+} BlockHeader;
+
+
+static unsigned char memory[RAM_SIZE];
+static BlockHeader *freeList = NULL; // Start of the free memory list
+
+void init_memory() {
+    freeList = (BlockHeader*)memory;
+    freeList->size = RAM_SIZE - sizeof(BlockHeader);
+    freeList->free = 1;
+    freeList->next = NULL;
+}
+
+
+void *allocate(size_t size) {
+    BlockHeader *curr = freeList;
+
+    while (curr) {
+        if (curr->free && curr->size >= size) {
+            // If the block is bigger than required, split it
+            if (curr->size > size + sizeof(BlockHeader)) {
+                BlockHeader *newBlock = (BlockHeader*)((char*)curr + sizeof(BlockHeader) + size);
+                newBlock->size = curr->size - size - sizeof(BlockHeader);
+                newBlock->free = 1;
+                newBlock->next = curr->next;
+
+                curr->next = newBlock;
+                curr->size = size;
+            }
+            curr->free = 0;
+            return (char*)curr + sizeof(BlockHeader); // Return pointer to usable memory
+        }
+        curr = curr->next;
+    }
+
+    return NULL; // No suitable block found
+}
+
+
+void deallocate(void *ptr) {
+    if (!ptr) return;
+
+    BlockHeader *block = (BlockHeader*)((char*)ptr - sizeof(BlockHeader));
+    block->free = 1;
+
+    // Merge adjacent free blocks to reduce fragmentation
+    BlockHeader *curr = freeList;
+    while (curr) {
+        if (curr->free && curr->next && curr->next->free) {
+            curr->size += sizeof(BlockHeader) + curr->next->size;
+            curr->next = curr->next->next;
+        } else {
+            curr = curr->next;
+        }
+    }
+}
+
+
+int main() {
+    init_memory();
+
+    int *mem[100];
+    mem[0] = allocate(128);
+    mem[1] = allocate(1024);
+    mem[2] = allocate(4096);
+
+    deallocate(mem[1]);
+
+    mem[1] = allocate(512);
+
+    printf("Memory operations completed.\n");
+
+    return 0;
+}
